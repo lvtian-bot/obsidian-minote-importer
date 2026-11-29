@@ -26,3 +26,4 @@ data.json
 
 # Local build and backup artifacts
 /local-builds/
+/.codex-attachments/
