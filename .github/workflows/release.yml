@@ -2,35 +2,59 @@ name: Release Minote Importer
 
 on:
   push:
-    tags:
-      - "*"
+    branches: [master]
 
 permissions:
   contents: write
+
+concurrency:
+  group: obsidian-plugin-release
+  queue: max
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Build and package
+          cache: npm
+      - name: 确认本次版本
+        id: version
+        env:
+          BASE_SHA: ${{ github.event.before }}
+        run: |
+          version=$(node scripts/release-version.mjs push "$BASE_SHA" "$RUNNER_TEMP/release-notes.md")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+        if: steps.version.outputs.version != ''
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: |
-          npm ci
-          npm run build
-          plugin_id=$(node -p "require('./manifest.json').id")
-          plugin_version=$(node -p "require('./manifest.json').version")
-          test "$GITHUB_REF_NAME" = "$plugin_version"
-          mkdir "$plugin_id"
-          cp main.js manifest.json LICENSE "$plugin_id/"
-          archive="$plugin_id-$plugin_version.zip"
-          zip -r "$archive" "$plugin_id"
-          echo "PLUGIN_ARCHIVE=$archive" >> "$GITHUB_ENV"
-      - name: Publish release
+      - run: npm test
+        if: steps.version.outputs.version != ''
+      - run: npm run build
+        if: steps.version.outputs.version != ''
+      - name: 打包安装文件
+        if: steps.version.outputs.version != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" "$PLUGIN_ARCHIVE" main.js manifest.json LICENSE --verify-tag --title "$GITHUB_REF_NAME"
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          plugin_id=$(node -p "require('./manifest.json').id")
+          package_dir="$RUNNER_TEMP/$plugin_id"
+          mkdir "$package_dir"
+          cp main.js manifest.json LICENSE "$package_dir/"
+          (cd "$RUNNER_TEMP" && zip -r "$GITHUB_WORKSPACE/$plugin_id-$VERSION.zip" "$plugin_id")
+      - name: 发布 GitHub Release
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          bash scripts/publish-release.sh "$VERSION" "$VERSION" "$RUNNER_TEMP/release-notes.md" \
+            "minote-importer-$VERSION.zip" main.js manifest.json LICENSE

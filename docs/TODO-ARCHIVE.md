@@ -1,5 +1,9 @@
 # 已完成事项
 
+## 0.2.3
+
+- 版本号随 PR 校验，合并后自动构建并发布 BRAT 文件和完整 ZIP 安装包。
+
 ## 0.2.2
 
 - 镜像模式会把移出导入范围的笔记、无引用的图片和手动放入同步目录的文件移到同级备份目录。例如，`Attachments/Backup/minote` 对应 `Attachments/Backup/minote-delete`。
